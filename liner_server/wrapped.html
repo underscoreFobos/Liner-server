@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Liner Wrapped</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #0b0b0b;
+  --paper: #f4efe6;
+  --lime: #c6f432;
+  --pink: #ff4fa3;
+  --blue: #3d5afe;
+  --orange: #ff6a1f;
+  --violet: #8b3dff;
+  --mint: #2de3b0;
+  --red: #ff2e3b;
+  --sun: #ffd23f;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #050505; color: var(--ink); font-family: var(--display); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+#stage { position: fixed; inset: 0; display: grid; place-items: center; }
+.deck { container-type: size; position: relative; width: min(100vw, calc(100dvh * 9 / 16)); height: min(100dvh, calc(100vw * 16 / 9)); max-height: 100dvh; overflow: hidden; border-radius: 0; background: var(--ink); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+@media (min-width: 640px) { .deck { height: min(92dvh, 860px); width: calc(min(92dvh, 860px) * 9 / 16); border-radius: 22px; box-shadow: 0 40px 120px rgba(0,0,0,.6); } }
+.bars { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 4px; z-index: 30; }
+.bar { flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,.35); overflow: hidden; mix-blend-mode: difference; }
+.bar i { display: block; height: 100%; width: 0; background: #fff; }
+.bar.done i { width: 100%; }
+.top { position: absolute; top: 24px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; z-index: 30; font: 700 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #fff; mix-blend-mode: difference; pointer-events: none; }
+.top .ctl { pointer-events: auto; display: flex; gap: 6px; }
+.top button { background: none; border: 0; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; }
+.slide { position: absolute; inset: 0; padding: 72px 26px 34px; display: flex; flex-direction: column; opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s .35s; overflow: hidden; }
+.slide.on { opacity: 1; visibility: visible; transition: opacity .35s ease; }
+.slide > * { position: relative; z-index: 2; }
+.fx { position: absolute !important; z-index: 1 !important; pointer-events: none; }
+.kick { font: 700 12px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.h { font-weight: 800; letter-spacing: -.035em; line-height: .88; font-variation-settings: "opsz" 96; }
+.h.xl { font-size: clamp(64px, 19cqw, 118px); }
+.h.l { font-size: clamp(44px, 12.5cqw, 78px); }
+.h.m { font-size: clamp(32px, 9cqw, 54px); line-height: .94; }
+.h.s { font-size: clamp(24px, 6.4cqw, 36px); line-height: 1; }
+.p { font-size: clamp(16px, 4.3cqw, 21px); font-weight: 600; line-height: 1.22; letter-spacing: -.01em; }
+.num { font-weight: 800; letter-spacing: -.06em; line-height: .8; font-size: clamp(88px, 27cqw, 170px); font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+.row { display: flex; gap: 14px; align-items: center; }
+.cover { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: rgba(0,0,0,.15); }
+.cover.round { border-radius: 50%; }
+.thumb { width: 54px; height: 54px; object-fit: cover; flex: none; background: rgba(0,0,0,.15); }
+.thumb.round { border-radius: 50%; }
+.list { display: flex; flex-direction: column; gap: 12px; }
+.li { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.li .rk { font: 800 clamp(30px, 8cqw, 44px)/1 var(--display); letter-spacing: -.05em; width: 1.25em; flex: none; }
+.li .tx { min-width: 0; }
+.li .t1 { font-weight: 800; font-size: clamp(18px, 5cqw, 24px); letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.li .t2 { font: 500 12px/1.4 var(--mono); opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { display: inline-block; padding: 7px 12px; border: 2px solid currentColor; border-radius: 999px; font: 700 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.rise { opacity: 0; transform: translateY(28px); }
+.on .rise { animation: rise .7s cubic-bezier(.2,.9,.2,1) forwards; animation-delay: calc(var(--d, 0) * 1s); }
+@keyframes rise { to { opacity: 1; transform: none; } }
+.pop { opacity: 0; transform: scale(.6) rotate(-6deg); }
+.on .pop { animation: pop .8s cubic-bezier(.2,1.4,.3,1) forwards; animation-delay: calc(var(--d, 0) * 1s); }
+@keyframes pop { to { opacity: 1; transform: none; } }
+.on .spin { animation: spin 18s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+.on .drift { animation: drift 7s ease-in-out infinite alternate; }
+@keyframes drift { from { translate: 0 0; } to { translate: 18px -26px; } }
+.on .pulse { animation: pulse 2.4s ease-in-out infinite; }
+@keyframes pulse { 50% { scale: 1.08; } }
+.on .slidex { animation: slidex 14s linear infinite; }
+@keyframes slidex { to { transform: translateX(-50%); } }
+.burst { clip-path: polygon(50% 0, 61% 26%, 89% 11%, 74% 39%, 100% 50%, 74% 61%, 89% 89%, 61% 74%, 50% 100%, 39% 74%, 11% 89%, 26% 61%, 0 50%, 26% 39%, 11% 11%, 39% 26%); }
+.flower { clip-path: polygon(50% 0, 63% 13%, 82% 7%, 85% 27%, 100% 38%, 90% 55%, 98% 74%, 79% 81%, 72% 100%, 54% 91%, 35% 99%, 26% 81%, 7% 76%, 11% 56%, 0 41%, 14% 27%, 16% 8%, 36% 12%); }
+.tape { white-space: nowrap; font-weight: 800; font-size: 54px; letter-spacing: -.04em; line-height: 1; }
+.tape span { display: inline-block; padding-right: 26px; }
+.chart { display: flex; align-items: flex-end; gap: 4px; height: 34%; }
+.chart i { flex: 1; background: currentColor; border-radius: 3px 3px 0 0; transform-origin: bottom; transform: scaleY(0); opacity: .35; }
+.chart i.hi { opacity: 1; }
+.on .chart i { animation: barup .9s cubic-bezier(.2,.9,.2,1) forwards; animation-delay: calc(.25s + var(--i) * .03s); }
+@keyframes barup { to { transform: scaleY(1); } }
+.axis { display: flex; justify-content: space-between; font: 700 10px/1 var(--mono); letter-spacing: .08em; margin-top: 8px; opacity: .7; }
+.card { background: var(--paper); color: var(--ink); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.card .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card .lbl { font: 700 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; opacity: .6; margin-bottom: 6px; }
+.card ol { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.card ol li { font-weight: 800; font-size: 14px; letter-spacing: -.01em; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card ol li b { font-family: var(--mono); font-size: 11px; opacity: .55; margin-right: 6px; }
+.card .big { font-weight: 800; font-size: 30px; letter-spacing: -.04em; line-height: 1; }
+.btns { display: flex; gap: 10px; }
+.btn { flex: 1; padding: 14px 16px; border-radius: 999px; border: 0; font-weight: 800; font-size: 16px; cursor: pointer; background: var(--ink); color: #fff; }
+.btn.alt { background: transparent; border: 2px solid currentColor; color: inherit; }
+.tapl, .tapr { position: absolute; top: 60px; bottom: 0; z-index: 20; }
+.tapl { left: 0; width: 32%; }
+.tapr { right: 0; width: 68%; }
+.final .tapl, .final .tapr { display: none; }
+#gate { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--lime); color: var(--ink); z-index: 50; }
+#gate form { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; }
+#gate input { padding: 15px 16px; border: 2px solid var(--ink); border-radius: 14px; background: var(--paper); font-weight: 600; font-size: 16px; outline: none; }
+#gate input:focus { box-shadow: 4px 4px 0 var(--ink); }
+#gate .err { font: 700 12px/1.4 var(--mono); color: #b00020; min-height: 1.4em; }
+#gate .h { margin-bottom: 8px; }
+.hidden { display: none !important; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; background: #050505; color: #fff; z-index: 40; font: 700 12px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+#loading .dot { width: 70px; height: 70px; background: var(--pink); margin: 0 auto 22px; animation: spin 2s linear infinite; }
+</style>
+</head>
+<body>
+<div id="loading" class="hidden"><div><div class="dot burst"></div>Pressing your year</div></div>
+<div id="gate" class="hidden">
+  <form id="login" autocomplete="on">
+    <div class="kick">Liner &middot; Wrapped</div>
+    <div class="h l">Sign in to unwrap.</div>
+    <input name="email" placeholder="Email or username" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div class="err" id="err"></div>
+    <button class="btn" type="submit">Let's go</button>
+  </form>
+</div>
+<div id="stage"></div>
+<script>
+const TOKEN = "liner_wrapped_token";
+const params = new URLSearchParams(location.search);
+const year = parseInt(params.get("year"), 10) || new Date().getFullYear();
+const $ = (s) => document.querySelector(s);
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const artistsOf = (t) => (t?.artists || []).map((a) => a.name).filter(Boolean).join(", ");
+const coverOf = (x) => x?.cover?.url || "";
+const day = (iso) => new Date(iso + (iso.length === 10 ? "T12:00:00" : "")).toLocaleDateString("en-US", { month: "long", day: "numeric" });
+const hourName = (hr) => (hr % 12 || 12) + (hr < 12 ? " AM" : " PM");
+const img = (src, cls) => src ? h("img", { class: cls, src, alt: "", referrerpolicy: "no-referrer", draggable: "false" }) : h("div", { class: cls });
+
+function fx(cls, style) { return h("div", { class: "fx " + cls, style }); }
+
+function tape(text, color, top, rotate) {
+  const run = Array.from({ length: 8 }, () => h("span", {}, text));
+  return h("div", { class: "fx", style: `left:-10%;right:-10%;top:${top};transform:rotate(${rotate}deg);color:${color};overflow:hidden` },
+    h("div", { class: "tape slidex", style: "width:max-content" }, run, run.map((s) => s.cloneNode(true))));
+}
+
+function counter(value, cls) {
+  const el = h("div", { class: cls, "data-count": value }, "0");
+  return el;
+}
+
+function runCounters(slide) {
+  slide.querySelectorAll("[data-count]").forEach((el) => {
+    const target = Number(el.dataset.count);
+    const start = performance.now();
+    const dur = 1600;
+    const step = (now) => {
+      const k = Math.min(1, (now - start) / dur);
+      el.textContent = fmt(target * (1 - Math.pow(1 - k, 4)));
+      if (k < 1 && slide.classList.contains("on")) requestAnimationFrame(step);
+      else el.textContent = fmt(target);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function slide(bg, fg, ...kids) {
+  return h("section", { class: "slide", style: `background:${bg};color:${fg}` }, kids);
+}
+
+function trackRow(item, i) {
+  return h("div", { class: "li rise", style: `--d:${0.35 + i * 0.12}` },
+    h("div", { class: "rk" }, i + 1),
+    img(coverOf(item.track), "thumb"),
+    h("div", { class: "tx" }, h("div", { class: "t1" }, item.track.title), h("div", { class: "t2" }, `${artistsOf(item.track)} · ${fmt(item.plays)} plays`)));
+}
+
+function artistRow(a, i) {
+  return h("div", { class: "li rise", style: `--d:${0.35 + i * 0.12}` },
+    h("div", { class: "rk" }, i + 1),
+    img(coverOf(a), "thumb round"),
+    h("div", { class: "tx" }, h("div", { class: "t1" }, a.name), h("div", { class: "t2" }, `${fmt(a.minutes)} min · ${a.tracks} songs`)));
+}
+
+function chart(values, hi, labels) {
+  const max = Math.max(...values, 1);
+  return h("div", {},
+    h("div", { class: "chart rise", style: "--d:.2;height:auto;aspect-ratio:2/1" },
+      values.map((v, i) => h("i", { class: i === hi ? "hi" : "", style: `--i:${i};height:${Math.max(3, (v / max) * 100)}%` }))),
+    h("div", { class: "axis rise", style: "--d:.4" }, labels.map((l) => h("span", {}, l))));
+}
+
+function build(w) {
+  const t = w.totals;
+  const s = [];
+  const topA = w.topArtists[0];
+  const topT = w.topTracks[0];
+
+  s.push(slide("var(--ink)", "#fff",
+    fx("burst spin", "width:120%;aspect-ratio:1;left:-10%;top:18%;background:var(--lime)"),
+    fx("flower drift", "width:46%;aspect-ratio:1;right:-12%;top:6%;background:var(--pink)"),
+    fx("pulse", "width:28%;aspect-ratio:1;left:-6%;bottom:6%;background:var(--blue);border-radius:50%"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "Liner presents"),
+    h("div", { class: "grow" }),
+    h("div", { class: "h xl rise", style: "--d:.25;color:#fff;mix-blend-mode:difference" }, "Your", h("br"), w.year),
+    h("div", { class: "h xl rise", style: "--d:.4;color:#fff;mix-blend-mode:difference" }, "Wrapped."),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.6" }, "A whole year of hitting play. Tap through, it's all yours.")));
+
+  if (w.first) s.push(slide("var(--sun)", "var(--ink)",
+    fx("spin", "width:90%;aspect-ratio:1;right:-30%;top:-14%;border-radius:50%;border:26px dotted var(--orange)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, `January ${w.year}`),
+    h("div", { class: "h m rise", style: "--d:.2;margin:14px 0 22px" }, "It all started with this one."),
+    h("div", { class: "pop", style: "--d:.45;width:78%;align-self:center;transform-origin:center" }, img(coverOf(w.first.track), "cover")),
+    h("div", { class: "grow" }),
+    h("div", { class: "h s rise", style: "--d:.7" }, w.first.track.title),
+    h("div", { class: "p rise", style: "--d:.8;opacity:.8;margin-top:6px" }, `${artistsOf(w.first.track)} · ${day(w.first.at)}`)));
+
+  s.push(slide("var(--blue)", "#fff",
+    tape("MINUTES MINUTES MINUTES", "rgba(255,255,255,.14)", "14%", -8),
+    tape("LISTENED LISTENED LISTENED", "rgba(255,255,255,.14)", "74%", 6),
+    h("div", { class: "kick rise", style: "--d:.1" }, "Time spent with your ears full"),
+    h("div", { class: "grow" }),
+    counter(t.minutes, "num rise"),
+    h("div", { class: "h l rise", style: "--d:.2;color:var(--lime)" }, "minutes"),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.6" }, t.minutes >= 1440
+      ? `That's ${(t.minutes / 1440).toFixed(1)} full days of sound, across ${fmt(t.plays)} plays.`
+      : `That's ${(t.minutes / 60).toFixed(1)} hours of sound, across ${fmt(t.plays)} plays.`)));
+
+  if (w.server) s.push(slide("var(--lime)", "var(--ink)",
+    fx("burst spin", "width:70%;aspect-ratio:1;right:-18%;bottom:-10%;background:var(--ink)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "On this server"),
+    h("div", { class: "grow" }),
+    h("div", { class: "h m rise", style: "--d:.2" }, "You out-listened almost everyone."),
+    h("div", { class: "num pop", style: "--d:.4;margin:18px 0" }, `${w.server.topPercent}%`),
+    h("div", { class: "p rise", style: "--d:.6" }, `Top ${w.server.topPercent}% of ${w.server.listeners} listeners here. #${w.server.rank} overall.`),
+    h("div", { class: "grow" })));
+
+  if (topA) {
+    s.push(slide("var(--ink)", "#fff",
+      fx("pulse", "width:140%;aspect-ratio:1;left:-20%;top:20%;border-radius:50%;background:radial-gradient(circle,var(--violet) 0,transparent 62%)"),
+      h("div", { class: "grow" }),
+      h("div", { class: "h l rise", style: "--d:.15" }, "One artist was there through all of it."),
+      h("div", { class: "p rise", style: "--d:.6;margin-top:22px;opacity:.75" }, "Any guesses?"),
+      h("div", { class: "grow" })));
+
+    s.push(slide("var(--violet)", "#fff",
+      fx("flower spin", "width:105%;aspect-ratio:1;left:-2.5%;top:13%;background:var(--pink)"),
+      h("div", { class: "kick rise", style: "--d:.1" }, `Your top artist of ${w.year}`),
+      h("div", { class: "pop", style: "--d:.3;width:72%;align-self:center;margin-top:28px" }, img(coverOf(topA), "cover round")),
+      h("div", { class: "grow" }),
+      h("div", { class: "h l rise", style: "--d:.55;overflow-wrap:anywhere" }, topA.name),
+      h("div", { class: "row rise", style: "--d:.7;margin-top:14px;gap:8px;flex-wrap:wrap" },
+        h("span", { class: "chip" }, `${fmt(topA.minutes)} min`),
+        h("span", { class: "chip" }, `${fmt(topA.plays)} plays`),
+        h("span", { class: "chip" }, `${topA.tracks} songs`))));
+
+    if (w.topArtists.length > 1) s.push(slide("var(--pink)", "var(--ink)",
+      fx("spin", "width:60%;aspect-ratio:1;right:-22%;bottom:-10%;border-radius:50%;border:18px solid var(--ink);opacity:.9"),
+      h("div", { class: "kick rise", style: "--d:.1" }, "Top artists"),
+      h("div", { class: "h m rise", style: "--d:.2;margin:12px 0 26px" }, "Your inner circle."),
+      h("div", { class: "list" }, w.topArtists.slice(0, 5).map(artistRow))));
+  }
+
+  if (topT) {
+    s.push(slide("var(--orange)", "var(--ink)",
+      tape("ON REPEAT ON REPEAT ON REPEAT", "rgba(0,0,0,.12)", "56%", -4),
+      h("div", { class: "kick rise", style: "--d:.1" }, `Song of the year`),
+      h("div", { class: "pop", style: "--d:.3;width:82%;align-self:center;margin-top:30px;box-shadow:14px 14px 0 var(--ink)" }, img(coverOf(topT.track), "cover")),
+      h("div", { class: "grow" }),
+      h("div", { class: "h m rise", style: "--d:.55;overflow-wrap:anywhere" }, topT.track.title),
+      h("div", { class: "p rise", style: "--d:.65;margin-top:8px" }, artistsOf(topT.track)),
+      h("div", { class: "kick rise", style: "--d:.8;margin-top:16px" }, `${fmt(topT.plays)} plays · ${fmt(topT.minutes)} minutes`)));
+
+    if (w.topTracks.length > 1) s.push(slide("var(--mint)", "var(--ink)",
+      fx("burst spin", "width:56%;aspect-ratio:1;left:-20%;bottom:-12%;background:var(--sun)"),
+      h("div", { class: "kick rise", style: "--d:.1" }, "Top songs"),
+      h("div", { class: "h m rise", style: "--d:.2;margin:12px 0 26px" }, "The ones you kept coming back to."),
+      h("div", { class: "list" }, w.topTracks.slice(0, 5).map(trackRow))));
+  }
+
+  if (w.obsession) s.push(slide("var(--red)", "#fff",
+    fx("pulse", "width:90%;aspect-ratio:1;left:5%;top:24%;border-radius:50%;background:rgba(0,0,0,.18)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, day(w.obsession.date)),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.2" }, "On this one day you played"),
+    h("div", { class: "h m rise", style: "--d:.35;margin:10px 0" }, w.obsession.track.title),
+    counter(w.obsession.plays, "num rise"),
+    h("div", { class: "h m rise", style: "--d:.5" }, "times."),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.8;opacity:.85" }, "We're not judging. Okay, a little.")));
+
+  if (w.neverSkipped) s.push(slide("var(--paper)", "var(--ink)",
+    fx("flower drift", "width:44%;aspect-ratio:1;right:-8%;top:10%;background:var(--lime)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "Zero skips"),
+    h("div", { class: "grow" }),
+    h("div", { class: "row rise", style: "--d:.25;align-items:flex-end" }, h("div", { style: "width:44%" }, img(coverOf(w.neverSkipped.track), "cover"))),
+    h("div", { class: "h m rise", style: "--d:.4;margin-top:20px" }, `${fmt(w.neverSkipped.plays)} plays of “${w.neverSkipped.track.title}”`),
+    h("div", { class: "h m rise", style: "--d:.55;color:var(--orange)" }, "Not one skip."),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.75" }, "That's not a song anymore, that's a commitment.")));
+
+  if (w.discovery) s.push(slide("var(--ink)", "#fff",
+    fx("burst spin", "width:86%;aspect-ratio:1;right:-30%;top:-10%;background:var(--mint)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "New to you"),
+    h("div", { class: "grow" }),
+    counter(t.newArtists, "num rise"),
+    h("div", { class: "h m rise", style: "--d:.2;color:var(--mint)" }, `new artists in ${w.year}.`),
+    h("div", { class: "row rise", style: "--d:.5;margin-top:30px" },
+      img(coverOf(w.discovery), "thumb round"),
+      h("div", {}, h("div", { class: "kick", style: "opacity:.6" }, "Biggest find"), h("div", { class: "h s" }, w.discovery.name))),
+    h("div", { class: "p rise", style: "--d:.65;margin-top:12px;opacity:.8" }, `First heard ${day(w.discovery.firstAt)}. ${fmt(w.discovery.minutes)} minutes since.`),
+    h("div", { class: "grow" })));
+
+  const clockWords = { early: "before breakfast", day: "in broad daylight", evening: "as the sun went down", night: "after midnight-ish" };
+  s.push(slide("var(--blue)", "#fff",
+    h("div", { class: "kick rise", style: "--d:.1" }, "Prime time"),
+    h("div", { class: "h l rise", style: "--d:.2;margin-top:14px;color:var(--sun)" }, hourName(w.peak.hour)),
+    h("div", { class: "p rise", style: "--d:.35;margin-top:10px" }, `You listened most ${clockWords[w.peak.clock]}, and ${w.peak.weekday}s were your loudest days.`),
+    h("div", { class: "grow" }),
+    chart(w.hours, w.peak.hour, ["12A", "6A", "12P", "6P", "11P"])));
+
+  const peakMonth = w.months.indexOf(Math.max(...w.months));
+  s.push(slide("var(--sun)", "var(--ink)",
+    h("div", { class: "kick rise", style: "--d:.1" }, "Month by month"),
+    h("div", { class: "h l rise", style: "--d:.2;margin-top:14px" }, w.peak.month),
+    h("div", { class: "p rise", style: "--d:.35;margin-top:10px" }, `was your loudest month: ${fmt(w.peak.monthMinutes)} minutes.`),
+    h("div", { class: "grow" }),
+    chart(w.months, peakMonth, ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"])));
+
+  if (w.bigDay) s.push(slide("var(--pink)", "var(--ink)",
+    fx("spin", "width:70%;aspect-ratio:1;left:-24%;bottom:-16%;border-radius:50%;border:22px dashed var(--ink)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "Records you set"),
+    h("div", { class: "grow" }),
+    h("div", { class: "p rise", style: "--d:.2" }, `Your biggest day was ${day(w.bigDay.date)}.`),
+    counter(w.bigDay.minutes, "num rise"),
+    h("div", { class: "h s rise", style: "--d:.3" }, "minutes in one day."),
+    w.streak.days > 1 ? h("div", { class: "rise", style: "--d:.55;margin-top:34px" },
+      h("div", { class: "h m" }, `${w.streak.days}-day streak`),
+      h("div", { class: "p", style: "margin-top:6px" }, `${day(w.streak.from)} to ${day(w.streak.to)}, not a single quiet day.`)) : null,
+    h("div", { class: "grow" })));
+
+  s.push(slide("var(--violet)", "#fff",
+    fx("flower spin", "width:120%;aspect-ratio:1;left:-10%;top:10%;background:var(--lime)"),
+    fx("burst pulse", "width:40%;aspect-ratio:1;left:30%;top:31%;background:var(--pink)"),
+    h("div", { class: "kick rise", style: "--d:.1" }, "Your listening type"),
+    h("div", { class: "grow" }),
+    h("div", { class: "grow" }),
+    h("div", { class: "h l rise", style: "--d:.4;background:var(--ink);padding:14px 16px 16px;align-self:flex-start;transform:rotate(-2deg)" }, w.personality.name),
+    h("div", { class: "p rise", style: "--d:.6;margin-top:16px;background:var(--paper);color:var(--ink);padding:12px 14px;border-radius:12px" }, w.personality.line)));
+
+  const fin = slide("var(--lime)", "var(--ink)",
+    h("div", { class: "kick rise", style: "--d:.1" }, `Liner Wrapped ${w.year}`),
+    h("div", { class: "card rise", style: "--d:.2;margin-top:14px" },
+      h("div", { class: "row" },
+        h("div", { style: "width:38%" }, img(coverOf(topA) || coverOf(topT?.track), "cover" + (topA ? " round" : ""))),
+        h("div", {}, h("div", { class: "lbl" }, "Type"), h("div", { class: "h s" }, w.personality.name))),
+      h("div", { class: "cols" },
+        h("div", {}, h("div", { class: "lbl" }, "Top artists"), h("ol", {}, w.topArtists.slice(0, 5).map((a, i) => h("li", {}, h("b", {}, i + 1), a.name)))),
+        h("div", {}, h("div", { class: "lbl" }, "Top songs"), h("ol", {}, w.topTracks.slice(0, 5).map((x, i) => h("li", {}, h("b", {}, i + 1), x.track.title))))),
+      h("div", { class: "cols" },
+        h("div", {}, h("div", { class: "lbl" }, "Minutes"), h("div", { class: "big" }, fmt(t.minutes))),
+        h("div", {}, h("div", { class: "lbl" }, "Prime time"), h("div", { class: "big" }, hourName(w.peak.hour))))),
+    h("div", { class: "grow" }),
+    h("div", { class: "btns rise", style: "--d:.5" },
+      h("button", { class: "btn alt", onclick: () => go(0) }, "Replay"),
+      h("button", { class: "btn", onclick: share }, "Share")));
+  fin.classList.add("final");
+  s.push(fin);
+  return s;
+}
+
+function emptyDeck() {
+  return [slide("var(--ink)", "#fff",
+    fx("burst spin", "width:90%;aspect-ratio:1;left:5%;top:20%;background:var(--pink)"),
+    h("div", { class: "kick" }, `Liner Wrapped ${year}`),
+    h("div", { class: "grow" }),
+    h("div", { class: "h l rise", style: "--d:.2;position:relative" }, "Not much to wrap yet."),
+    h("div", { class: "p rise", style: "--d:.4;margin-top:16px" }, "Press play a few more times and come back."),
+    h("div", { class: "grow" }))];
+}
+
+let slides = [], bars = [], cur = -1, timer = 0, startedAt = 0, elapsed = 0, paused = false, deckEl = null;
+const DUR = 7000;
+
+function go(i) {
+  if (i < 0) i = 0;
+  if (i >= slides.length) i = slides.length - 1;
+  if (cur >= 0) slides[cur].classList.remove("on");
+  cur = i;
+  const el = slides[cur];
+  el.querySelectorAll(".rise,.pop").forEach((n) => { n.style.animation = "none"; n.offsetHeight; n.style.animation = ""; });
+  el.classList.add("on");
+  deckEl.classList.toggle("final", el.classList.contains("final"));
+  bars.forEach((b, k) => { b.classList.toggle("done", k < cur); b.firstChild.style.width = k < cur ? "100%" : "0"; });
+  runCounters(el);
+  elapsed = 0;
+  startedAt = performance.now();
+}
+
+function tick(now) {
+  if (cur >= 0 && !paused && !slides[cur].classList.contains("final")) {
+    const p = elapsed + (now - startedAt);
+    bars[cur].firstChild.style.width = Math.min(100, (p / DUR) * 100) + "%";
+    if (p >= DUR) go(cur + 1);
+  }
+  timer = requestAnimationFrame(tick);
+}
+
+function setPaused(v) {
+  if (v === paused) return;
+  if (v) elapsed += performance.now() - startedAt;
+  else startedAt = performance.now();
+  paused = v;
+}
+
+async function share() {
+  const url = location.href.split("#")[0];
+  const w = window.__wrapped;
+  const text = `My ${w.year} on Liner: ${fmt(w.totals.minutes)} minutes, top artist ${w.topArtists[0]?.name || "?"}, I'm ${w.personality.name}.`;
+  if (navigator.share) { try { await navigator.share({ title: "Liner Wrapped", text }); } catch {} return; }
+  try { await navigator.clipboard.writeText(text); toast("Copied to clipboard"); } catch { toast(text); }
+}
+
+function toast(msg) {
+  const t = h("div", { style: "position:absolute;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font:700 12px/1.3 var(--mono);z-index:40;max-width:86%;text-align:center" }, msg);
+  deckEl.append(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+function mount(list) {
+  slides = list;
+  const stage = $("#stage");
+  stage.replaceChildren();
+  bars = slides.map(() => h("div", { class: "bar" }, h("i")));
+  deckEl = h("div", { class: "deck" },
+    h("div", { class: "bars" }, bars),
+    h("div", { class: "top" }, h("span", {}, `Liner · ${year}`),
+      h("div", { class: "ctl" }, h("button", { "aria-label": "Sign out", title: "Sign out", onclick: (e) => { e.stopPropagation(); signOut(); } }, "⏻"))),
+    slides,
+    h("div", { class: "tapl", onclick: () => go(cur - 1) }),
+    h("div", { class: "tapr", onclick: () => go(cur + 1) }));
+  for (const el of [deckEl.querySelector(".tapl"), deckEl.querySelector(".tapr")]) {
+    el.addEventListener("pointerdown", () => { holdT = setTimeout(() => setPaused(true), 220); });
+    el.addEventListener("pointerup", () => { clearTimeout(holdT); if (paused) { setPaused(false); suppress = true; } });
+    el.addEventListener("click", (e) => { if (suppress) { suppress = false; e.stopImmediatePropagation(); } }, true);
+  }
+  stage.append(deckEl);
+  go(0);
+  cancelAnimationFrame(timer);
+  timer = requestAnimationFrame(tick);
+}
+let holdT = 0, suppress = false;
+
+document.addEventListener("keydown", (e) => {
+  if (!deckEl) return;
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(cur + 1); }
+  if (e.key === "ArrowLeft") go(cur - 1);
+});
+document.addEventListener("visibilitychange", () => setPaused(document.hidden));
+
+function signOut() {
+  localStorage.removeItem(TOKEN);
+  deckEl = null;
+  $("#stage").replaceChildren();
+  cancelAnimationFrame(timer);
+  showGate();
+}
+
+function showGate(msg) {
+  $("#gate").classList.remove("hidden");
+  $("#err").textContent = msg || "";
+}
+
+async function load() {
+  const token = localStorage.getItem(TOKEN);
+  if (!token) return showGate();
+  $("#loading").classList.remove("hidden");
+  try {
+    const tz = -new Date().getTimezoneOffset();
+    const res = await fetch(`v1/me/wrapped?year=${year}&tz=${tz}`, { headers: { Authorization: "Bearer " + token } });
+    if (res.status === 401) { localStorage.removeItem(TOKEN); return showGate("Session expired, sign in again."); }
+    if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.message || res.statusText);
+    const w = await res.json();
+    window.__wrapped = w;
+    await Promise.race([preload(w), new Promise((r) => setTimeout(r, 2500))]);
+    mount(w.empty ? emptyDeck() : build(w));
+  } catch (e) {
+    showGate("Couldn't load your Wrapped: " + e.message);
+  } finally {
+    $("#loading").classList.add("hidden");
+  }
+}
+
+function preload(w) {
+  const urls = [coverOf(w.first?.track), ...w.topArtists.slice(0, 5).map(coverOf), ...w.topTracks.slice(0, 5).map((x) => coverOf(x.track)), coverOf(w.discovery), coverOf(w.neverSkipped?.track)].filter(Boolean);
+  return Promise.all(urls.map((u) => new Promise((r) => { const i = new Image(); i.referrerPolicy = "no-referrer"; i.onload = i.onerror = r; i.src = u; })));
+}
+
+$("#login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  $("#err").textContent = "";
+  try {
+    const res = await fetch("v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: f.get("email"), password: f.get("password") }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.message || "Sign in failed");
+    localStorage.setItem(TOKEN, body.accessToken);
+    $("#gate").classList.add("hidden");
+    load();
+  } catch (err) {
+    $("#err").textContent = err.message;
+  }
+});
+
+load();
+</script>
+</body>
+</html>

@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, db, fmp4, lyrics, media, recommender, uploads
+from . import catalog, db, fmp4, lyrics, media, recommender, uploads, wrapped
 from .auth import (
     check_password,
     create_user,
@@ -1181,6 +1181,22 @@ def my_stats(period: str = Query("30d", alias="range"), tz: int = Query(0, ge=-8
         ],
         "topArtists": artist_items,
     }
+
+
+@app.get("/v1/me/wrapped")
+def my_wrapped(year: int = Query(0, ge=0, le=2100), tz: int = Query(0, ge=-840, le=840), user=Depends(current_user)):
+    year = year or datetime.now(timezone.utc).year
+    if year < 2000:
+        fail(400, "INVALID_INPUT", "year is out of range")
+    return wrapped.build(user["id"], year, tz)
+
+
+WRAPPED_PAGE = os.path.join(os.path.dirname(__file__), "wrapped.html")
+
+
+@app.get("/wrapped")
+def wrapped_page():
+    return FileResponse(WRAPPED_PAGE, media_type="text/html", headers={"Cache-Control": "no-cache", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
 
 
 @app.get("/v1/me/recommendations/wave")

@@ -127,6 +127,7 @@ button, input { font: inherit; color: inherit; }
 const TOKEN = "liner_wrapped_token";
 const params = new URLSearchParams(location.search);
 const year = parseInt(params.get("year"), 10) || new Date().getFullYear();
+const PUBLIC = /\/wrapped\/me\/?$/.test(location.pathname);
 const $ = (s) => document.querySelector(s);
 
 function h(tag, attrs, ...kids) {
@@ -432,11 +433,11 @@ function setPaused(v) {
 }
 
 async function share() {
-  const url = location.href.split("#")[0];
+  const url = new URL("/wrapped/me", location).href + (params.get("year") ? `?year=${year}` : "");
   const w = window.__wrapped;
   const text = `My ${w.year} on Liner: ${fmt(w.totals.minutes)} minutes, top artist ${w.topArtists[0]?.name || "?"}, I'm ${w.personality.name}.`;
-  if (navigator.share) { try { await navigator.share({ title: "Liner Wrapped", text }); } catch {} return; }
-  try { await navigator.clipboard.writeText(text); toast("Copied to clipboard"); } catch { toast(text); }
+  if (navigator.share) { try { await navigator.share({ title: "Liner Wrapped", text, url }); } catch {} return; }
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url); }
 }
 
 function toast(msg) {
@@ -453,7 +454,7 @@ function mount(list) {
   deckEl = h("div", { class: "deck" },
     h("div", { class: "bars" }, bars),
     h("div", { class: "top" }, h("span", {}, `Liner ${year}`),
-      h("div", { class: "ctl" }, h("button", { "aria-label": "Sign out", title: "Sign out", onclick: (e) => { e.stopPropagation(); signOut(); } }, "⏻"))),
+      PUBLIC ? null : h("div", { class: "ctl" }, h("button", { "aria-label": "Sign out", title: "Sign out", onclick: (e) => { e.stopPropagation(); signOut(); } }, "⏻"))),
     slides,
     h("div", { class: "tapl", onclick: () => go(cur - 1) }),
     h("div", { class: "tapr", onclick: () => go(cur + 1) }));
@@ -490,22 +491,27 @@ function showGate(msg) {
 }
 
 async function load() {
-  const token = localStorage.getItem(TOKEN);
-  if (!token) return showGate();
+  const token = PUBLIC ? "" : localStorage.getItem(TOKEN);
+  if (!PUBLIC && !token) return showGate();
   $("#loading").classList.remove("hidden");
+  let failed = false;
   try {
     const tz = -new Date().getTimezoneOffset();
-    const res = await fetch(`v1/me/wrapped?year=${year}&tz=${tz}`, { headers: { Authorization: "Bearer " + token } });
-    if (res.status === 401) { localStorage.removeItem(TOKEN); return showGate("Session expired, sign in again."); }
+    const res = PUBLIC
+      ? await fetch(`/v1/wrapped/public?year=${year}`)
+      : await fetch(`/v1/me/wrapped?year=${year}&tz=${tz}`, { headers: { Authorization: "Bearer " + token } });
+    if (!PUBLIC && res.status === 401) { localStorage.removeItem(TOKEN); return showGate("Session expired, sign in again."); }
     if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.message || res.statusText);
     const w = await res.json();
     window.__wrapped = w;
     await Promise.race([preload(w), new Promise((r) => setTimeout(r, 2500))]);
     mount(w.empty ? emptyDeck() : build(w));
   } catch (e) {
-    showGate("Couldn't load your Wrapped: " + e.message);
+    failed = true;
+    if (PUBLIC) $("#loading").replaceChildren(h("div", { style: "max-width:300px;text-align:center;line-height:1.6" }, e.message));
+    else showGate("Couldn't load your Wrapped: " + e.message);
   } finally {
-    $("#loading").classList.add("hidden");
+    if (!(PUBLIC && failed)) $("#loading").classList.add("hidden");
   }
 }
 
@@ -519,7 +525,7 @@ $("#login").addEventListener("submit", async (e) => {
   const f = new FormData(e.target);
   $("#err").textContent = "";
   try {
-    const res = await fetch("v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: f.get("email"), password: f.get("password") }) });
+    const res = await fetch("/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: f.get("email"), password: f.get("password") }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body?.message || "Sign in failed");
     localStorage.setItem(TOKEN, body.accessToken);

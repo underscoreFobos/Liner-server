@@ -28,7 +28,7 @@ from .auth import (
     public_user,
     user_from_token,
 )
-from .config import ALLOWED_HOSTS, ALLOW_REGISTRATION, COVERS_DIR, DATA_DIR, LAN_URL, MAX_UPLOAD_MB, UPLOADS_DIR
+from .config import ALLOWED_HOSTS, ALLOW_REGISTRATION, COVERS_DIR, DATA_DIR, LAN_URL, MAX_UPLOAD_MB, PUBLIC_WRAPPED, UPLOADS_DIR
 
 app = FastAPI(title="Liner server")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
@@ -1194,7 +1194,29 @@ def my_wrapped(year: int = Query(0, ge=0, le=2100), tz: int = Query(0, ge=-840, 
 WRAPPED_PAGE = os.path.join(os.path.dirname(__file__), "wrapped.html")
 
 
+PUBLIC_WRAPPED_TTL = 600
+_public_wrapped: dict[int, tuple[float, dict]] = {}
+
+
+@app.get("/v1/wrapped/public")
+def public_wrapped(year: int = Query(0, ge=0, le=2100)):
+    owner = db.one("SELECT id FROM users WHERE username = ?", PUBLIC_WRAPPED) if PUBLIC_WRAPPED else None
+    if not owner:
+        fail(404, "NOT_FOUND", "There is no public Wrapped on this server")
+    year = year or datetime.now(timezone.utc).year
+    if year < 2000:
+        fail(400, "INVALID_INPUT", "year is out of range")
+    hit = _public_wrapped.get(year)
+    if hit and time.time() - hit[0] < PUBLIC_WRAPPED_TTL:
+        return hit[1]
+    tz = int(datetime.now().astimezone().utcoffset().total_seconds() // 60)
+    data = wrapped.build(owner["id"], year, tz)
+    _public_wrapped[year] = (time.time(), data)
+    return data
+
+
 @app.get("/wrapped")
+@app.get("/wrapped/me")
 def wrapped_page():
     return FileResponse(WRAPPED_PAGE, media_type="text/html", headers={"Cache-Control": "no-cache", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"})
 

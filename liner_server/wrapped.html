@@ -114,7 +114,7 @@ button, input { font: inherit; color: inherit; }
 <div id="loading" class="hidden"><div><div class="dot burst"></div>Pressing your year</div></div>
 <div id="gate" class="hidden">
   <form id="login" autocomplete="on">
-    <div class="kick">Liner &middot; Wrapped</div>
+    <div class="kick">Liner Wrapped</div>
     <div class="h l">Sign in to unwrap.</div>
     <input name="email" placeholder="Email or username" autocomplete="username" required>
     <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
@@ -188,14 +188,14 @@ function trackRow(item, i) {
   return h("div", { class: "li rise", style: `--d:${0.35 + i * 0.12}` },
     h("div", { class: "rk" }, i + 1),
     img(coverOf(item.track), "thumb"),
-    h("div", { class: "tx" }, h("div", { class: "t1" }, item.track.title), h("div", { class: "t2" }, `${artistsOf(item.track)} · ${fmt(item.plays)} plays`)));
+    h("div", { class: "tx" }, h("div", { class: "t1" }, item.track.title), h("div", { class: "t2" }, `${artistsOf(item.track)}, ${fmt(item.plays)} plays`)));
 }
 
 function artistRow(a, i) {
   return h("div", { class: "li rise", style: `--d:${0.35 + i * 0.12}` },
     h("div", { class: "rk" }, i + 1),
     img(coverOf(a), "thumb round"),
-    h("div", { class: "tx" }, h("div", { class: "t1" }, a.name), h("div", { class: "t2" }, `${fmt(a.minutes)} min · ${a.tracks} songs`)));
+    h("div", { class: "tx" }, h("div", { class: "t1" }, a.name), h("div", { class: "t2" }, `${fmt(a.minutes)} min, ${a.tracks} songs`)));
 }
 
 function chart(values, hi, labels) {
@@ -230,7 +230,7 @@ function build(w) {
     h("div", { class: "pop", style: "--d:.45;width:78%;align-self:center;transform-origin:center" }, img(coverOf(w.first.track), "cover")),
     h("div", { class: "grow" }),
     h("div", { class: "h s rise", style: "--d:.7" }, w.first.track.title),
-    h("div", { class: "p rise", style: "--d:.8;opacity:.8;margin-top:6px" }, `${artistsOf(w.first.track)} · ${day(w.first.at)}`)));
+    h("div", { class: "p rise", style: "--d:.8;opacity:.8;margin-top:6px" }, `${artistsOf(w.first.track)}, ${day(w.first.at)}`)));
 
   s.push(slide("var(--blue)", "#fff",
     tape("MINUTES MINUTES MINUTES", "rgba(255,255,255,.14)", "14%", -8),
@@ -287,7 +287,7 @@ function build(w) {
       h("div", { class: "grow" }),
       h("div", { class: "h m rise", style: "--d:.55;overflow-wrap:anywhere" }, topT.track.title),
       h("div", { class: "p rise", style: "--d:.65;margin-top:8px" }, artistsOf(topT.track)),
-      h("div", { class: "kick rise", style: "--d:.8;margin-top:16px" }, `${fmt(topT.plays)} plays · ${fmt(topT.minutes)} minutes`)));
+      h("div", { class: "kick rise", style: "--d:.8;margin-top:16px" }, `${fmt(topT.plays)} plays, ${fmt(topT.minutes)} minutes`)));
 
     if (w.topTracks.length > 1) s.push(slide("var(--mint)", "var(--ink)",
       fx("burst spin", "width:56%;aspect-ratio:1;left:-20%;bottom:-12%;background:var(--sun)"),
@@ -452,7 +452,7 @@ function mount(list) {
   bars = slides.map(() => h("div", { class: "bar" }, h("i")));
   deckEl = h("div", { class: "deck" },
     h("div", { class: "bars" }, bars),
-    h("div", { class: "top" }, h("span", {}, `Liner · ${year}`),
+    h("div", { class: "top" }, h("span", {}, `Liner ${year}`),
       h("div", { class: "ctl" }, h("button", { "aria-label": "Sign out", title: "Sign out", onclick: (e) => { e.stopPropagation(); signOut(); } }, "⏻"))),
     slides,
     h("div", { class: "tapl", onclick: () => go(cur - 1) }),

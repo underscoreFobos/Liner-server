@@ -306,9 +306,10 @@ def get_track(track_id: TrackId, user=Depends(optional_user)):
 @app.get("/v1/tracks/{track_id}/radio")
 def get_radio(track_id: TrackId, k: int = Query(25, ge=1, le=50), user=Depends(optional_user)):
     tracks = catalog.radio(track_id, 50)
-    if user and not tracks:
-        return {"items": recommender.recommend(user["id"], k, {track_id}, 0.15)}
-    return {"items": recommender.rerank_radio(user["id"] if user else None, track_id, tracks, set(), k)}
+    items = recommender.rerank_radio(user["id"] if user else None, track_id, tracks, set(), k)
+    if user and not items:
+        items = recommender.recommend(user["id"], k, {track_id}, 0.15)
+    return {"items": items}
 
 
 @app.post("/v1/tracks/{track_id}/radio")

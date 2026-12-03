@@ -1,6 +1,8 @@
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 
 from ytmusicapi import YTMusic
 
@@ -286,6 +288,67 @@ def radio(track_id: str, limit: int = 25, exclude: set[str] | None = None) -> li
         return []
     skip = set(exclude or ()) | {track_id}
     return [t for t in tracks_of(raw.get("tracks")) if t["id"] not in skip][:limit]
+
+
+_FEAT = re.compile(r"(?i)\s*[\(\[]?(?:feat\.?|ft\.?|featuring)\s+[^\)\]]+[\)\]]?")
+_TAGS = re.compile(r"(?i)\s*[\(\[][^\)\]]*(remaster(?:ed)?|deluxe|explicit|clean|anniversary|bonus|version)[^\)\]]*[\)\]]")
+BRIDGE_MISS_TTL = 30 * 24 * 3600
+
+
+def clean_title(s: str) -> str:
+    return re.sub(r"\s+", " ", _TAGS.sub("", _FEAT.sub("", s or ""))).strip()
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\W_]+", "", clean_title(s).lower())
+
+
+def _close(a: str, b: str, ratio: float) -> bool:
+    if not a or not b:
+        return False
+    if a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a)):
+        return True
+    return SequenceMatcher(None, a, b).ratio() >= ratio
+
+
+def _matches(raw: dict, artist: str, title: str, duration_ms: int) -> bool:
+    if not raw.get("videoId"):
+        return False
+    if not _close(_norm(raw.get("title") or ""), _norm(title), 0.75):
+        return False
+    names = [_norm(a["name"]) for a in artists_of(raw.get("artists"))]
+    if not any(_close(n, _norm(artist), 0.8) for n in names):
+        return False
+    got = parse_duration(raw.get("duration_seconds") if raw.get("duration_seconds") is not None else raw.get("duration"))
+    if duration_ms and got and abs(got - duration_ms) > max(7000, duration_ms * 0.07):
+        return False
+    return True
+
+
+def bridge(artist: str, title: str, duration_ms: int = 0) -> dict | None:
+    key = _norm(artist) + "|" + _norm(title)
+    if key == "|":
+        return None
+    row = db.one("SELECT track_id, checked_at FROM bridges WHERE key = ?", key)
+    if row:
+        if row["track_id"]:
+            cached = db.get_track(row["track_id"])
+            if cached:
+                return cached
+        elif row["checked_at"] > time.time() - BRIDGE_MISS_TTL:
+            return None
+    found = None
+    for raw in _search(clean_title(f"{artist} {title}"), "songs", 8)[:6]:
+        if _matches(raw, artist, title, duration_ms):
+            found = track_of(raw)
+            break
+    db.run(
+        "INSERT INTO bridges (key, track_id, checked_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET track_id = excluded.track_id, checked_at = excluded.checked_at",
+        key,
+        found["id"] if found else "",
+        time.time(),
+    )
+    return found
 
 
 def ytm_lyrics(track_id: str) -> dict | None:

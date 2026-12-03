@@ -8,35 +8,53 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
-from . import catalog, db
+from . import catalog, db, deezer
 
 GRAPH_TTL = 7 * 24 * 3600
+MISS_RETRY = {"radio": 3600, "deezer": 24 * 3600, "artist": 24 * 3600}
 RADIO_DEPTH = 40
+DEEZER_DEPTH = 20
+DEEZER_SAME_ARTIST = 4
+ARTIST_DEPTH = 10
 MAX_SEEDS = 60
 ARTIST_WEIGHT = 0.6
+SOURCES = {"radio": 1.0, "deezer": 0.8, "artist": 0.35}
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS related (
+CREATE TABLE IF NOT EXISTS edges (
     seed_id TEXT NOT NULL,
+    source TEXT NOT NULL,
     track_id TEXT NOT NULL,
     rank INTEGER NOT NULL,
-    PRIMARY KEY (seed_id, track_id)
+    PRIMARY KEY (seed_id, source, track_id)
 );
-CREATE TABLE IF NOT EXISTS related_fetch (
-    seed_id TEXT PRIMARY KEY,
-    fetched_at REAL NOT NULL
+CREATE TABLE IF NOT EXISTS edge_fetch (
+    seed_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    fetched_at REAL NOT NULL,
+    PRIMARY KEY (seed_id, source)
 );
 """
 
 _pool = ThreadPoolExecutor(max_workers=4)
-_building: set[str] = set()
+_bridge_pool = ThreadPoolExecutor(max_workers=3)
+_building: set[tuple[str, str]] = set()
 _building_lock = threading.Lock()
 _waves: dict[str, set[str]] = {}
 _mix_cache: dict[str, tuple[str, list[dict]]] = {}
+_artist_cache: dict[str, tuple[float, list[dict]]] = {}
+_artist_lock = threading.Lock()
 
 
 def init() -> None:
-    db.conn().executescript(SCHEMA)
+    c = db.conn()
+    c.executescript(SCHEMA)
+    if db.one("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'related'"):
+        c.execute("INSERT OR IGNORE INTO edges (seed_id, source, track_id, rank) SELECT seed_id, 'radio', track_id, rank FROM related")
+        if db.one("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'related_fetch'"):
+            c.execute("INSERT OR IGNORE INTO edge_fetch (seed_id, source, fetched_at) SELECT seed_id, 'radio', fetched_at FROM related_fetch")
+            c.execute("DROP TABLE related_fetch")
+        c.execute("DROP TABLE related")
 
 
 def _days_ago(iso: str) -> float:
@@ -73,45 +91,108 @@ def recently_played(user_id: str, limit: int = 60) -> set[str]:
     return {r["track_id"] for r in rows}
 
 
-def _stale(seed_ids: list[str]) -> list[str]:
+def _stale(seed_ids: list[str]) -> list[tuple[str, str]]:
     if not seed_ids:
         return []
     marks = ",".join("?" * len(seed_ids))
     fresh = {
-        r["seed_id"]
-        for r in db.all_(f"SELECT seed_id FROM related_fetch WHERE seed_id IN ({marks}) AND fetched_at > ?", *seed_ids, time.time() - GRAPH_TTL)
+        (r["seed_id"], r["source"])
+        for r in db.all_(f"SELECT seed_id, source FROM edge_fetch WHERE seed_id IN ({marks}) AND fetched_at > ?", *seed_ids, time.time() - GRAPH_TTL)
     }
-    return [s for s in seed_ids if s not in fresh]
+    return [(s, src) for src in SOURCES for s in seed_ids if (s, src) not in fresh]
 
 
-def _fetch_edges(seed_id: str) -> None:
-    tracks = catalog.radio(seed_id, RADIO_DEPTH)
-    db.run("DELETE FROM related WHERE seed_id = ?", seed_id)
+def _seed_track(seed_id: str) -> dict | None:
+    if db.get_upload(seed_id):
+        return None
+    return db.get_track(seed_id) or catalog.get_track(seed_id)
+
+
+def _from_radio(seed_id: str) -> list[dict]:
+    return catalog.radio(seed_id, RADIO_DEPTH)
+
+
+def _from_deezer(seed_id: str) -> list[dict]:
+    seed = _seed_track(seed_id)
+    if not seed or not seed.get("artists"):
+        return []
+    artist = seed["artists"][0]["name"]
+    match = deezer.find(artist, catalog.clean_title(seed["title"]))
+    if not match or not match.get("artistId"):
+        return []
+    picked, same = [], 0
+    for t in deezer.artist_radio(match["artistId"], 50):
+        if t["id"] == match["id"]:
+            continue
+        if t["artistId"] == match["artistId"]:
+            if same >= DEEZER_SAME_ARTIST:
+                continue
+            same += 1
+        picked.append(t)
+        if len(picked) >= DEEZER_DEPTH:
+            break
+    bridged = _bridge_pool.map(lambda t: catalog.bridge(t["artist"], t["fullTitle"], t["durationMs"]), picked)
+    return [t for t in bridged if t and t["id"] != seed_id]
+
+
+def _artist_songs(artist_id: str) -> list[dict]:
+    with _artist_lock:
+        hit = _artist_cache.get(artist_id)
+        if hit and hit[0] > time.time():
+            return hit[1]
+    artist = catalog.get_artist(artist_id)
+    songs = (artist or {}).get("tracks") or []
+    with _artist_lock:
+        if len(_artist_cache) > 500:
+            for k in list(_artist_cache)[:250]:
+                _artist_cache.pop(k, None)
+        _artist_cache[artist_id] = (time.time() + (GRAPH_TTL if artist else 3600), songs)
+    return songs
+
+
+def _from_artist(seed_id: str) -> list[dict]:
+    seed = _seed_track(seed_id)
+    artist_id = ((seed or {}).get("artists") or [{}])[0].get("id")
+    if not artist_id:
+        return []
+    return [t for t in _artist_songs(artist_id) if t["id"] != seed_id][:ARTIST_DEPTH]
+
+
+FETCHERS = {"radio": _from_radio, "deezer": _from_deezer, "artist": _from_artist}
+
+
+def _fetch_edges(seed_id: str, source: str) -> None:
+    try:
+        tracks = FETCHERS[source](seed_id)
+    except Exception:
+        tracks = []
+    db.run("DELETE FROM edges WHERE seed_id = ? AND source = ?", seed_id, source)
     for rank, t in enumerate(tracks):
-        db.run("INSERT OR IGNORE INTO related (seed_id, track_id, rank) VALUES (?, ?, ?)", seed_id, t["id"], rank)
+        db.run("INSERT OR IGNORE INTO edges (seed_id, source, track_id, rank) VALUES (?, ?, ?, ?)", seed_id, source, t["id"], rank)
     db.run(
-        "INSERT INTO related_fetch (seed_id, fetched_at) VALUES (?, ?) ON CONFLICT(seed_id) DO UPDATE SET fetched_at = excluded.fetched_at",
+        "INSERT INTO edge_fetch (seed_id, source, fetched_at) VALUES (?, ?, ?) ON CONFLICT(seed_id, source) DO UPDATE SET fetched_at = excluded.fetched_at",
         seed_id,
-        time.time() if tracks else time.time() - GRAPH_TTL + 3600,
+        source,
+        time.time() if tracks else time.time() - GRAPH_TTL + MISS_RETRY[source],
     )
 
 
 def ensure_graph(seed_ids: list[str], budget_s: float = 0.0) -> None:
     missing = _stale(seed_ids)
     with _building_lock:
-        missing = [s for s in missing if s not in _building]
+        missing = [m for m in missing if m not in _building]
         _building.update(missing)
     if not missing:
         return
 
-    def run(seed):
+    def run(job):
         try:
-            _fetch_edges(seed)
+            _fetch_edges(*job)
         finally:
             with _building_lock:
-                _building.discard(seed)
+                _building.discard(job)
 
-    futures = [_pool.submit(run, s) for s in missing]
+    futures = [_pool.submit(run, m) for m in missing]
     if budget_s > 0:
         deadline = time.time() + budget_s
         try:
@@ -127,6 +208,13 @@ def refresh_async(user_id: str) -> None:
     ensure_graph([s for s, _ in seeds])
 
 
+def signature(t: dict) -> str:
+    title = re.sub(r"[\(\[【].*?[\)\]】]", "", (t.get("title") or "").lower())
+    title = re.sub(r"\W+", "", title)
+    names = [a.get("name", "").lower() for a in t.get("artists", [])]
+    return title + "|" + (names[0] if names else "")
+
+
 class Space:
     def __init__(self, seed_ids: list[str]):
         self.vectors: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -134,9 +222,9 @@ class Space:
         if not seed_ids:
             return
         marks = ",".join("?" * len(seed_ids))
-        rows = db.all_(f"SELECT seed_id, track_id, rank FROM related WHERE seed_id IN ({marks})", *seed_ids)
+        rows = db.all_(f"SELECT seed_id, source, track_id, rank FROM edges WHERE seed_id IN ({marks})", *seed_ids)
         for r in rows:
-            self.vectors[r["track_id"]]["s:" + r["seed_id"]] += 1.0 / math.log2(r["rank"] + 2)
+            self.vectors[r["track_id"]]["s:" + r["seed_id"]] += SOURCES.get(r["source"], 0.5) / math.log2(r["rank"] + 2)
         for s in seed_ids:
             self.vectors[s]["s:" + s] += 1.5
         ids = list(self.vectors)
@@ -173,11 +261,7 @@ class Space:
         return sum(x * b.get(k, 0.0) for k, x in a.items())
 
     def signature(self, tid: str) -> str:
-        t = self.tracks.get(tid, {})
-        title = re.sub(r"[\(\[【].*?[\)\]】]", "", (t.get("title") or "").lower())
-        title = re.sub(r"\W+", "", title)
-        names = [a.get("name", "").lower() for a in t.get("artists", [])]
-        return title + "|" + (names[0] if names else "")
+        return signature(self.tracks.get(tid, {}))
 
     def rank(self, taste: dict[str, float], exclude: set[str]) -> list[tuple[str, float]]:
         blocked = {self.signature(t) for t in exclude if t in self.tracks}
@@ -261,22 +345,50 @@ def wave(user_id: str, wave_id: str, k: int = 25, temperature: float = 0.12) -> 
     return tracks
 
 
+def similar(seed_id: str, primary: list[dict]) -> list[tuple[dict, float]]:
+    ensure_graph([seed_id])
+    score: dict[str, float] = defaultdict(float)
+    tracks: dict[str, dict] = {}
+    for rank, t in enumerate(primary):
+        score[t["id"]] += SOURCES["radio"] / math.log2(rank + 2)
+        tracks[t["id"]] = t
+    for r in db.all_("SELECT source, track_id, rank FROM edges WHERE seed_id = ? AND source != 'radio'", seed_id):
+        tid = r["track_id"]
+        if tid not in tracks:
+            t = db.get_track(tid)
+            if not t:
+                continue
+            tracks[tid] = t
+        score[tid] += SOURCES.get(r["source"], 0.5) / math.log2(r["rank"] + 2)
+    top = max(score.values(), default=0.0) or 1.0
+    return [(tracks[tid], s / top) for tid, s in score.items()]
+
+
 def rerank_radio(user_id: str | None, seed_id: str, tracks: list[dict], exclude: set[str], k: int) -> list[dict]:
-    tracks = [t for t in tracks if t["id"] not in exclude and t["id"] != seed_id]
-    if not user_id or not tracks:
-        return tracks[:k]
-    space, seeds = _space(user_id, budget_s=0)
-    if not seeds:
-        return tracks[:k]
-    taste = space.taste(seeds)
-    n = len(tracks)
+    pool = [(t, s) for t, s in similar(seed_id, tracks) if t["id"] not in exclude and t["id"] != seed_id]
+    if not pool:
+        return []
+    taste, space = None, None
+    if user_id:
+        space, seeds = _space(user_id, budget_s=0)
+        if seeds:
+            taste = space.taste(seeds)
     scored = []
-    for i, t in enumerate(tracks):
-        position = 1 - i / n
-        affinity = space.sim(taste, space.vectors[t["id"]]) if t["id"] in space.vectors else 0.0
-        scored.append((position * 0.6 + affinity * 0.4, t))
+    for t, base in pool:
+        affinity = space.sim(taste, space.vectors[t["id"]]) if taste and t["id"] in space.vectors else 0.0
+        scored.append((base * 0.6 + affinity * 0.4 if taste else base, t))
     scored.sort(key=lambda x: -x[0])
-    return [t for _, t in scored[:k]]
+    blocked = {signature(t) for t in (db.get_track(seed_id),) if t}
+    out = []
+    for _, t in scored:
+        sig = signature(t)
+        if sig in blocked:
+            continue
+        blocked.add(sig)
+        out.append(t)
+        if len(out) >= k:
+            break
+    return out
 
 
 def _neighborhoods(space: Space, ids: list[str]) -> dict[str, dict[str, float]]:

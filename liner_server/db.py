@@ -101,6 +101,11 @@ CREATE TABLE IF NOT EXISTS uploads (
     original_name TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bridges (
+    key TEXT PRIMARY KEY,
+    track_id TEXT NOT NULL,
+    checked_at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS uploads_user ON uploads (user_id, created_at);
 CREATE INDEX IF NOT EXISTS history_user ON history (user_id, listened_at);
 CREATE INDEX IF NOT EXISTS items_playlist ON playlist_items (playlist_id, position);
